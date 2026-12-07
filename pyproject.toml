@@ -5,13 +5,13 @@ readme = "README.md"
 version = "0.0.1"
 requires-python = ">= 3.11"
 dependencies = [
-    "cryptography==50.0.2",
+    "cryptography==51.0.0",
     "gql[all]==4.4.0",
-    "fastapi[all]==0.162.5",
+    "fastapi[all]==0.165.1",
     "psycopg2==2.9.13",
     "PyJWT==2.15.1",
-    "SQLAlchemy==2.1.8",
-    "uvicorn==0.54.0",
+    "SQLAlchemy==2.1.9",
+    "uvicorn==0.55.0",
     "requests==2.34.2"
 ]
 
@@ -20,7 +20,7 @@ dependencies = [
 
 [project.optional-dependencies]
 formatting = [
-    "ruff==0.17.5",
+    "ruff==0.17.6",
     "mypy==2.4.1",
     "types-requests==2.33.0.20261030",
     "fia-auth[test]",
