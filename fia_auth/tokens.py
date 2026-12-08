@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hmac
 import logging
 import os
 from abc import ABC
@@ -18,8 +17,19 @@ if TYPE_CHECKING:
 
 
 PRIVATE_KEY = os.environ.get("JWT_SECRET", "shh")
-# Access JWT consumers share JWT_SECRET. Give refresh JWTs a purpose-specific signing key.
-REFRESH_SIGNING_KEY = hmac.digest(PRIVATE_KEY.encode(), b"fia-auth/refresh-token/v1", "sha256").hex()
+MIN_REFRESH_KEY_BYTES = 32
+
+
+def _load_refresh_signing_key() -> str:
+    key = os.environ.get("REFRESH_JWT_SECRET", "")
+    if not key.strip() or len(key.encode()) < MIN_REFRESH_KEY_BYTES:
+        raise RuntimeError("REFRESH_JWT_SECRET must be set to a secret of at least 32 bytes")
+    if key == PRIVATE_KEY:
+        raise RuntimeError("REFRESH_JWT_SECRET must differ from JWT_SECRET")
+    return key
+
+
+REFRESH_SIGNING_KEY = _load_refresh_signing_key()
 ACCESS_TOKEN_LIFETIME_MINUTES = int(os.environ.get("ACCESS_TOKEN_LIFETIME_MINUTES", str(10)))
 ACCESS_JWT_TYPE = "access"
 

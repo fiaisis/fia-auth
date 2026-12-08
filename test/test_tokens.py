@@ -1,5 +1,6 @@
 # ruff: noqa: D100, D103
 from datetime import UTC, datetime, timedelta
+from secrets import token_hex
 from unittest.mock import Mock, patch
 
 import jwt
@@ -13,11 +14,35 @@ from fia_auth.tokens import (
     AccessToken,
     RefreshToken,
     Token,
+    _load_refresh_signing_key,
     generate_access_token,
     generate_refresh_token,
     load_access_token,
     load_refresh_token,
 )
+
+
+def test_refresh_signing_key_uses_configured_secret(monkeypatch):
+    key = token_hex(32)
+    monkeypatch.setenv("REFRESH_JWT_SECRET", key)
+    assert _load_refresh_signing_key() == key
+
+
+def test_refresh_signing_key_requires_configuration(monkeypatch):
+    monkeypatch.delenv("REFRESH_JWT_SECRET", raising=False)
+    with pytest.raises(RuntimeError, match="must be set"):
+        _load_refresh_signing_key()
+    monkeypatch.setenv("REFRESH_JWT_SECRET", "too-short")
+    with pytest.raises(RuntimeError, match="at least 32 bytes"):
+        _load_refresh_signing_key()
+
+
+def test_refresh_signing_key_rejects_shared_access_key(monkeypatch):
+    key = token_hex(32)
+    monkeypatch.setattr("fia_auth.tokens.PRIVATE_KEY", key)
+    monkeypatch.setenv("REFRESH_JWT_SECRET", key)
+    with pytest.raises(RuntimeError, match="must differ"):
+        _load_refresh_signing_key()
 
 
 @patch("jwt.decode")
