@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 import jwt
 
 from fia_auth.exceptions import BadJWTError
+from fia_auth.model import parse_user_number
 
 if TYPE_CHECKING:
     from fia_auth.model import User
@@ -46,10 +47,10 @@ class Token(ABC):
     @property
     def user_number(self) -> int:
         """Return the authenticated user number from the token payload."""
-        user_number = self._payload.get("usernumber")
-        if not isinstance(user_number, int) or isinstance(user_number, bool):
-            raise BadJWTError("Token requires an integer user number")
-        return user_number
+        try:
+            return parse_user_number(self._payload.get("usernumber"))
+        except ValueError as exc:
+            raise BadJWTError("Token requires a valid user number") from exc
 
     def verify(self) -> None:
         """

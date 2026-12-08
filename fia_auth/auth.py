@@ -7,7 +7,7 @@ from http import HTTPStatus
 import requests
 
 from fia_auth.exceptions import BadCredentialsError, UOWSError
-from fia_auth.model import User, UserCredentials
+from fia_auth.model import User, UserCredentials, parse_user_number
 
 logger = logging.getLogger(__name__)
 UOWS_URL = os.environ.get("UOWS_URL", "https://devapi.facilities.rl.ac.uk/users-service")
@@ -29,7 +29,10 @@ def authenticate(credentials: UserCredentials) -> User:
     )
     if response.status_code == HTTPStatus.CREATED:
         logger.info("Session created with UOWS")
-        user_id = response.json()["userId"]
+        try:
+            user_id = parse_user_number(response.json()["userId"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise UOWSError("UOWS returned an invalid user number") from exc
         uows_api_key = os.environ.get("UOWS_API_KEY", "")
         details_response = requests.get(
             f"{UOWS_URL}/v2/basic-person-details?userNumbers={user_id}",

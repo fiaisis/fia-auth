@@ -215,18 +215,18 @@ def test_refresh_token_with_invalid_jwt(mock_decode):
         RefreshToken(jwt_token="invalid.jwt.token")  # noqa: S106
 
 
-@pytest.mark.parametrize("user_number", [None, True, "123", 123.0])
+@pytest.mark.parametrize("user_number", [None, True, "123.0", " 123", "\uff11\uff12\uff13", 123.0])
 @pytest.mark.parametrize(
     ("loader", "token_type", "key"),
     [(load_access_token, "access", PRIVATE_KEY), (load_refresh_token, "refresh", REFRESH_SIGNING_KEY)],
 )
-def test_token_requires_integer_user_number(loader, token_type, key, user_number):
+def test_token_requires_valid_user_number(loader, token_type, key, user_number):
     token = jwt.encode(
         {"exp": datetime.now(UTC) + timedelta(hours=1), "token_type": token_type, "usernumber": user_number},
         key,
         algorithm="HS256",
     )
-    with pytest.raises(BadJWTError, match="integer user number"):
+    with pytest.raises(BadJWTError, match="valid user number"):
         loader(token)
 
 
