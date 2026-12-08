@@ -49,7 +49,9 @@ OpenAPI UI is available at http://127.0.0.1:8000/docs
 - POST /refresh
   - Body: {"token": "<access_jwt>"}
   - Cookies: refresh_token=<refresh_jwt>
-  - Verifies refresh token and returns a renewed access token
+  - Verifies both JWT signatures and requires the same user number. Returns a renewed access token as a JSON string.
+    An expired access JWT may be renewed while its account-bound refresh cookie is valid.
+  - Refresh JWTs use a purpose-specific signing key derived from `JWT_SECRET`. Access JWTs use `JWT_SECRET` directly.
 
 - GET /experiments (internal)
   - Query: user_number=<int>
@@ -58,6 +60,13 @@ OpenAPI UI is available at http://127.0.0.1:8000/docs
 
 Notes:
 - The access token lifetime is configurable via ACCESS_TOKEN_LIFETIME_MINUTES (default 10)
+
+### Account-bound refresh rollout
+
+Coordinate the cutover so that only upgraded replicas serve `/login` and `/refresh` once the change is active.
+Older replicas still use the old refresh validation. Existing refresh cookies are rejected by upgraded replicas,
+so users with those cookies must sign in the next time their access token needs renewal. Previously issued
+access JWTs can still be verified until they expire. The rollout requires no database migration.
 
 ## Environment
 
