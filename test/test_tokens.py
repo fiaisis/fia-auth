@@ -7,7 +7,17 @@ import pytest
 
 from fia_auth.exceptions import BadJWTError
 from fia_auth.model import Role
-from fia_auth.tokens import AccessToken, RefreshToken, Token, generate_access_token
+from fia_auth.tokens import (
+    PRIVATE_KEY,
+    REFRESH_SIGNING_KEY,
+    AccessToken,
+    RefreshToken,
+    Token,
+    generate_access_token,
+    generate_refresh_token,
+    load_access_token,
+    load_refresh_token,
+)
 
 
 @patch("jwt.decode")
@@ -37,7 +47,7 @@ def test_verify_invalid_signature(mock_logger, mock_decode):
 
     with pytest.raises(BadJWTError):
         token_instance.verify()
-    mock_logger.warning.assert_called_once_with("token has bad signature - %s", "bad_signature_jwt")
+    mock_logger.warning.assert_called_once_with("Token has a bad signature")
 
 
 @patch("jwt.decode")
@@ -49,7 +59,7 @@ def test_verify_expired_signature(mock_logger, mock_decode):
 
     with pytest.raises(BadJWTError):
         token_instance.verify()
-    mock_logger.warning.assert_called_once_with("token signature is expired - %s", "expired_jwt_token")
+    mock_logger.warning.assert_called_once_with("Token signature has expired")
 
 
 @patch("jwt.decode")
@@ -61,7 +71,7 @@ def test_verify_invalid_token(mock_logger, mock_decode):
 
     with pytest.raises(BadJWTError):
         token_instance.verify()
-    mock_logger.warning.assert_called_once_with("Issue decoding token - %s", "invalid_jwt_token")
+    mock_logger.warning.assert_called_once_with("Issue decoding token")
 
 
 @patch("jwt.decode")
@@ -87,7 +97,7 @@ def test_access_token_with_payload(mock_encode, mock_datetime):
     AccessToken(payload=payload)
 
     mock_encode.assert_called_once_with(
-        {"user": "test_user", "exp": fixed_time + timedelta(minutes=10)},
+        {"user": "test_user", "exp": fixed_time + timedelta(minutes=10), "token_type": "access"},
         b"shh",
         algorithm="HS256",
     )
@@ -96,7 +106,7 @@ def test_access_token_with_payload(mock_encode, mock_datetime):
 @patch("jwt.decode")
 def test_access_token_with_jwt_token(mock_decode):
     jwt_token = "encoded.jwt.token"  # noqa: S105
-    expected_payload = {"exp": datetime.now(UTC) + timedelta(minutes=1)}
+    expected_payload = {"exp": datetime.now(UTC) + timedelta(minutes=1), "usernumber": 123}
     mock_decode.return_value = expected_payload
 
     token = AccessToken(jwt_token=jwt_token)
@@ -120,13 +130,25 @@ def test_access_token_with_both_none():
 @patch("jwt.decode")
 def test_access_token_refresh(mock_decode, mock_encode):
     jwt_token = "valid.jwt.token"  # noqa: S105
-    mock_decode.return_value = {"user": "test_user", "exp": datetime.now(UTC)}
+    user_number = 123
+    mock_decode.return_value = {"usernumber": user_number, "exp": datetime.now(UTC)}
     token = AccessToken(jwt_token=jwt_token)
 
-    token.refresh()
+    token.refresh(user_number)
 
     args, _ = mock_encode.call_args
     assert args[0]["exp"] > datetime.now(UTC)  # checks if the expiration time is extended
+    assert args[0]["usernumber"] == user_number
+
+
+def test_access_token_refresh_rejects_different_account():
+    token = AccessToken(payload={"usernumber": 123})
+    original_jwt = token.jwt
+
+    with pytest.raises(BadJWTError, match="users do not match"):
+        token.refresh(456)
+
+    assert token.jwt == original_jwt
 
 
 @patch("fia_auth.tokens.datetime")
@@ -135,11 +157,11 @@ def test_refresh_token_creation_no_jwt(mock_encode, mock_datetime):
     fixed_time = datetime(2021, 1, 1, 12, 0, 0, tzinfo=UTC)
     mock_datetime.now.return_value = fixed_time
 
-    RefreshToken()
+    RefreshToken(user_number=123)
 
     mock_encode.assert_called_once_with(
-        {"exp": fixed_time + timedelta(hours=12)},
-        b"shh",
+        {"exp": fixed_time + timedelta(hours=12), "token_type": "refresh", "usernumber": 123},
+        REFRESH_SIGNING_KEY.encode(),
         algorithm="HS256",
     )
 
@@ -147,7 +169,7 @@ def test_refresh_token_creation_no_jwt(mock_encode, mock_datetime):
 @patch("jwt.decode")
 def test_refresh_token_creation_with_jwt(mock_decode):
     jwt_token = "encoded.jwt.token"  # noqa: S105
-    expected_payload = {"exp": datetime.now(UTC) + timedelta(hours=12)}
+    expected_payload = {"exp": datetime.now(UTC) + timedelta(hours=12), "token_type": "refresh", "usernumber": 123}
     mock_decode.return_value = expected_payload
 
     token = RefreshToken(jwt_token=jwt_token)
@@ -155,7 +177,7 @@ def test_refresh_token_creation_with_jwt(mock_decode):
     assert token._payload == expected_payload
     mock_decode.assert_called_once_with(
         jwt_token,
-        "shh",
+        REFRESH_SIGNING_KEY,
         algorithms=["HS256"],
         options={"verify_signature": True, "require": ["exp"], "verify_exp": True},
     )
@@ -166,6 +188,27 @@ def test_refresh_token_with_invalid_jwt(mock_decode):
     mock_decode.side_effect = BadJWTError
     with pytest.raises(BadJWTError):
         RefreshToken(jwt_token="invalid.jwt.token")  # noqa: S106
+
+
+@pytest.mark.parametrize("user_number", [None, True, "123", 123.0])
+@pytest.mark.parametrize(
+    ("loader", "token_type", "key"),
+    [(load_access_token, "access", PRIVATE_KEY), (load_refresh_token, "refresh", REFRESH_SIGNING_KEY)],
+)
+def test_token_requires_integer_user_number(loader, token_type, key, user_number):
+    token = jwt.encode(
+        {"exp": datetime.now(UTC) + timedelta(hours=1), "token_type": token_type, "usernumber": user_number},
+        key,
+        algorithm="HS256",
+    )
+    with pytest.raises(BadJWTError, match="integer user number"):
+        loader(token)
+
+
+def test_refresh_token_signature_is_invalid_for_access_jwt_consumers():
+    token = generate_refresh_token(123)
+    with pytest.raises(jwt.InvalidSignatureError):
+        jwt.decode(token.jwt, PRIVATE_KEY, algorithms=["HS256"])
 
 
 @patch("fia_auth.tokens.datetime")
@@ -183,6 +226,7 @@ def test_generate_access_token(mock_datetime):
         "usernumber": 12345,
         "role": "user",
         "username": "Mr Cool",
+        "token_type": "access",
         "exp": fixed_time + timedelta(minutes=10),
     }
 

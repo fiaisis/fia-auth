@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import logging
 import os
 from abc import ABC
@@ -17,7 +18,10 @@ if TYPE_CHECKING:
 
 
 PRIVATE_KEY = os.environ.get("JWT_SECRET", "shh")
+# Access JWT consumers share JWT_SECRET. Give refresh JWTs a purpose-specific signing key.
+REFRESH_SIGNING_KEY = hmac.digest(PRIVATE_KEY.encode(), b"fia-auth/refresh-token/v1", "sha256").hex()
 ACCESS_TOKEN_LIFETIME_MINUTES = int(os.environ.get("ACCESS_TOKEN_LIFETIME_MINUTES", str(10)))
+ACCESS_JWT_TYPE = "access"
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +30,16 @@ class Token(ABC):
     """Abstract token class defines verify method"""
 
     jwt: str
+    _payload: dict[str, Any]
+    _signing_key = PRIVATE_KEY
+
+    @property
+    def user_number(self) -> int:
+        """Return the authenticated user number from the token payload."""
+        user_number = self._payload.get("usernumber")
+        if not isinstance(user_number, int) or isinstance(user_number, bool):
+            raise BadJWTError("Token requires an integer user number")
+        return user_number
 
     def verify(self) -> None:
         """
@@ -37,27 +51,25 @@ class Token(ABC):
             # class is abstract and all subclasses define payload within the init
             self._payload = jwt.decode(
                 self.jwt,
-                PRIVATE_KEY,
+                self._signing_key,
                 algorithms=["HS256"],
                 options={"verify_signature": True, "require": ["exp"], "verify_exp": True},
             )
 
             return
         except jwt.InvalidSignatureError:
-            logger.warning("token has bad signature - %s", self.jwt)
+            logger.warning("Token has a bad signature")
         except jwt.ExpiredSignatureError:
-            logger.warning("token signature is expired - %s", self.jwt)
+            logger.warning("Token signature has expired")
         except jwt.InvalidTokenError:
-            logger.warning("Issue decoding token - %s", self.jwt)
+            logger.warning("Issue decoding token")
         except Exception:
             logger.exception("JWT verification Failed for unknown reason")
 
         raise BadJWTError("jwt token verification failed")
 
     def _encode(self) -> None:
-        bytes_key = bytes(PRIVATE_KEY, encoding="utf8")
-
-        self.jwt = jwt.encode(self._payload, bytes_key, algorithm="HS256")
+        self.jwt = jwt.encode(self._payload, self._signing_key.encode(), algorithm="HS256")
 
 
 class AccessToken(Token):
@@ -71,28 +83,37 @@ class AccessToken(Token):
         """
         if payload and not jwt_token:
             self._payload = payload
+            self._payload["token_type"] = ACCESS_JWT_TYPE
             self._payload["exp"] = datetime.now(UTC) + timedelta(minutes=float(ACCESS_TOKEN_LIFETIME_MINUTES))
             self._encode()
         elif jwt_token and not payload:
             try:
                 self._payload = jwt.decode(
                     jwt_token,
-                    PRIVATE_KEY,
+                    self._signing_key,
                     algorithms=["HS256"],
                     options={"verify_signature": True, "require": ["exp"], "verify_exp": False},
                 )
                 self.jwt = jwt_token
-            except jwt.DecodeError as e:
-                logger.exception("Error decoding jwt")
+            except (jwt.InvalidTokenError, TypeError, OverflowError) as e:
                 raise BadJWTError("Token could not be decoded") from e
+            # Existing access tokens had no token type.
+            if self._payload.get("token_type", ACCESS_JWT_TYPE) != ACCESS_JWT_TYPE:
+                raise BadJWTError("Expected an access token")
+            _ = self.user_number
         else:
             raise BadJWTError("Access token creation requires jwt_token string XOR a payload")
 
-    def refresh(self) -> None:
+    def refresh(self, user_number: int) -> None:
         """
-        Refresh the access token by extending the expiry time by 10 minutes and resigning
+        Renew the access JWT for the user authenticated by the refresh token.
+        :param user_number: The user number from the verified refresh credential.
         :return: None
         """
+        if self.user_number != user_number:
+            raise BadJWTError("Access and refresh token users do not match")
+        self._payload["usernumber"] = user_number
+        self._payload["token_type"] = ACCESS_JWT_TYPE
         self._payload["exp"] = datetime.now(UTC) + timedelta(minutes=float(ACCESS_TOKEN_LIFETIME_MINUTES))
         self._encode()
 
@@ -100,30 +121,29 @@ class AccessToken(Token):
 class RefreshToken(Token):
     """Refresh token is a long-lived (12 hour) token that is required to refresh an access token"""
 
-    def __init__(self, jwt_token: str | None = None) -> None:
+    _signing_key = REFRESH_SIGNING_KEY
+
+    def __init__(self, *, jwt_token: str | None = None, user_number: int | None = None) -> None:
         """
         Create the RefreshToken
-        :param jwt_token: Optionally provide the jwt_token to create the payload else construct payload using default
-        method.
+        :param jwt_token: Existing refresh JWT to verify.
+        :param user_number: Authenticated user number when issuing a new refresh token.
         """
-        if jwt_token is None:
-            self._payload = {"exp": datetime.now(UTC) + timedelta(hours=12)}
+        if jwt_token is None and user_number is not None:
+            self._payload = {
+                "exp": datetime.now(UTC) + timedelta(hours=12),
+                "token_type": "refresh",
+                "usernumber": user_number,
+            }
             self._encode()
-        else:
+        elif jwt_token is not None and user_number is None:
             self.jwt = jwt_token
-            try:
-                self._payload = jwt.decode(
-                    self.jwt,
-                    PRIVATE_KEY,
-                    algorithms=["HS256"],
-                    options={"verify_signature": True, "require": ["exp"], "verify_exp": True},
-                )
-            except jwt.DecodeError as e:
-                raise BadJWTError("Badly formed JWT given") from e
-            except jwt.ExpiredSignatureError as e:
-                raise BadJWTError("Token signature has expired") from e
-            except Exception as e:
-                raise BadJWTError("Problem decoding JWT") from e
+            self.verify()
+            if self._payload.get("token_type") != "refresh":
+                raise BadJWTError("Expected an account-bound refresh token")
+            _ = self.user_number
+        else:
+            raise BadJWTError("Refresh token creation requires a JWT or a user number")
 
 
 def generate_access_token(user: User) -> AccessToken:
@@ -156,9 +176,10 @@ def load_refresh_token(token: str | None) -> RefreshToken:
     return RefreshToken(jwt_token=token)
 
 
-def generate_refresh_token() -> RefreshToken:
+def generate_refresh_token(user_number: int) -> RefreshToken:
     """
     Generate a new Refresh Token
+    :param user_number: The authenticated user's number
     :return: The refresh token object
     """
-    return RefreshToken()
+    return RefreshToken(user_number=user_number)
