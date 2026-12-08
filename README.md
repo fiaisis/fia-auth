@@ -61,15 +61,6 @@ OpenAPI UI is available at http://127.0.0.1:8000/docs
 Notes:
 - The access token lifetime is configurable via ACCESS_TOKEN_LIFETIME_MINUTES (default 10)
 
-### Account-bound refresh rollout
-
-Provision the same independently generated `REFRESH_JWT_SECRET` on all fia-auth replicas before deploying the change.
-Keep the refresh secret out of downstream services. Coordinate the cutover so that only upgraded replicas serve
-`/login` and `/refresh` once the change is active.
-Older replicas still use the old refresh validation. Existing refresh cookies are rejected by upgraded replicas,
-so users with those cookies must sign in the next time their access token needs renewal. Previously issued
-access JWTs can still be verified until they expire. The rollout requires no database migration.
-
 ## Environment
 
 Required for typical usage:
