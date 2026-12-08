@@ -14,6 +14,7 @@ from fia_auth.model import UserCredentials
 @patch("requests.get")
 @patch("requests.post")
 def test_authenticate_success(mock_post, mock_get):
+    user_number = 12345
     uows_api_key = str(mock.MagicMock())
     os.environ["UOWS_API_KEY"] = uows_api_key
     mock_post_response = Mock(
@@ -27,7 +28,7 @@ def test_authenticate_success(mock_post, mock_get):
 
     user = authenticate(credentials)
 
-    assert user.user_number == "12345"
+    assert user.user_number == user_number
     assert user.username == "Mr Cool"
 
     mock_post.assert_called_once_with(
@@ -41,6 +42,18 @@ def test_authenticate_success(mock_post, mock_get):
         headers={"Authorization": f"Api-key {uows_api_key}", "Content-Type": "application/json"},
         timeout=30,
     )
+
+
+@patch("requests.get")
+@patch("requests.post")
+def test_authenticate_rejects_invalid_user_number(mock_post, mock_get):
+    mock_post.return_value = Mock(status_code=HTTPStatus.CREATED, json=lambda: {"userId": "123.5"})
+    credentials = UserCredentials(username="user", password="password")  # noqa: S106
+
+    with pytest.raises(UOWSError, match="invalid user number"):
+        authenticate(credentials)
+
+    mock_get.assert_not_called()
 
 
 @patch("requests.post")

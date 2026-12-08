@@ -9,6 +9,15 @@ from fia_auth.db import is_staff_user
 from fia_auth.roles import is_instrument_scientist
 
 
+def parse_user_number(value: object) -> int:
+    """Return the integer value of a user number from UOWS or a signed token."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.isascii() and value.isdecimal():
+        return int(value)
+    raise ValueError("User number must be an integer or an ASCII decimal string")
+
+
 class UserCredentials(BaseModel):
     """Pydantic model for user credentials. Allows FastAPI to validate the object recieved in the login endpoint"""
 

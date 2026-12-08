@@ -14,7 +14,6 @@ from fia_auth.tokens import (
     PRIVATE_KEY,
     REFRESH_SIGNING_KEY,
     generate_access_token,
-    generate_refresh_token,
     load_refresh_token,
 )
 
@@ -27,7 +26,7 @@ def test_successful_login(mock_auth_requests, is_instrument_scientist):
     user_number = 1234
     mock_post_auth_response = Mock()
     mock_post_auth_response.status_code = HTTPStatus.CREATED
-    mock_post_auth_response.json.return_value = {"userId": user_number, "displayName": "Mr Cool"}
+    mock_post_auth_response.json.return_value = {"userId": str(user_number), "displayName": "Mr Cool"}
     mock_get_auth_response = Mock()
     mock_get_auth_response.status_code = HTTPStatus.OK
     mock_get_auth_response.json.return_value = [{"displayName": "Mr Cool"}]
@@ -37,10 +36,16 @@ def test_successful_login(mock_auth_requests, is_instrument_scientist):
 
     with TestClient(app, base_url="https://testserver") as browser:
         response = browser.post("/login", json={"username": "foo", "password": "foo"})
+        verified = browser.post("/verify", json={"token": response.json()})
         renewed = browser.post("/refresh", json={"token": response.json()})
     assert response.status_code == HTTPStatus.OK
+    assert verified.status_code == HTTPStatus.OK
     assert renewed.status_code == HTTPStatus.OK
-    assert response.json().startswith("ey")
+    assert jwt.decode(response.json(), PRIVATE_KEY, algorithms=["HS256"])["usernumber"] == user_number
+    assert (
+        jwt.decode(response.cookies["refresh_token"], REFRESH_SIGNING_KEY, algorithms=["HS256"])["usernumber"]
+        == user_number
+    )
     assert load_refresh_token(response.cookies["refresh_token"]).user_number == user_number
     cookie = response.headers["set-cookie"].lower()
     assert all(attribute in cookie for attribute in ("httponly", "secure", "samesite=lax", "max-age=43200"))
@@ -56,6 +61,16 @@ def test_unsuccessful_login(mock_post):
 
     response = client.post("/login", json={"username": "foo", "password": "foo"})
     assert response.status_code == HTTPStatus.FORBIDDEN
+
+
+@patch("fia_auth.auth.requests.post")
+def test_login_rejects_invalid_uows_user_number(mock_post):
+    mock_post.return_value = Mock(status_code=HTTPStatus.CREATED, json=lambda: {"userId": True})
+
+    response = client.post("/login", json={"username": "foo", "password": "foo"})
+
+    assert response.status_code == HTTPStatus.FORBIDDEN
+    assert "refresh_token" not in response.cookies
 
 
 @patch("fia_auth.auth.requests.post")
@@ -94,7 +109,7 @@ def test_token_refresh_success():
     user_number = 123
     access_token = jwt.encode(
         {
-            "usernumber": user_number,
+            "usernumber": str(user_number),
             "username": "user",
             "role": "user",
             "exp": datetime.now(UTC) - timedelta(minutes=1),
@@ -102,8 +117,12 @@ def test_token_refresh_success():
         PRIVATE_KEY,
         algorithm="HS256",
     )
-    refresh_token = generate_refresh_token(user_number)
-    with TestClient(app, base_url="https://testserver", cookies={"refresh_token": refresh_token.jwt}) as browser:
+    refresh_token = jwt.encode(
+        {"usernumber": str(user_number), "exp": datetime.now(UTC) + timedelta(hours=1), "token_type": "refresh"},
+        REFRESH_SIGNING_KEY,
+        algorithm="HS256",
+    )
+    with TestClient(app, base_url="https://testserver", cookies={"refresh_token": refresh_token}) as browser:
         assert browser.post("/verify", json={"token": access_token}).status_code == HTTPStatus.FORBIDDEN
         response = browser.post("/refresh", json={"token": access_token})
         assert response.status_code == HTTPStatus.OK
@@ -135,7 +154,8 @@ def test_token_refresh_no_refresh_token_given(is_instrument_scientist):
 @pytest.mark.parametrize(
     ("cookie_claims", "access_claims", "cookie_key", "access_key"),
     [
-        ({"usernumber": 456}, {}, REFRESH_SIGNING_KEY, PRIVATE_KEY),
+        ({"usernumber": "456"}, {"usernumber": "123"}, REFRESH_SIGNING_KEY, PRIVATE_KEY),
+        ({"usernumber": True}, {}, REFRESH_SIGNING_KEY, PRIVATE_KEY),
         ({"token_type": None, "usernumber": None}, {}, PRIVATE_KEY, PRIVATE_KEY),
         ({"exp": datetime(2000, 1, 1, tzinfo=UTC)}, {}, REFRESH_SIGNING_KEY, PRIVATE_KEY),
         ({}, {}, PRIVATE_KEY, PRIVATE_KEY),
@@ -145,6 +165,7 @@ def test_token_refresh_no_refresh_token_given(is_instrument_scientist):
     ],
     ids=[
         "other-account",
+        "invalid-user-number",
         "legacy-cookie",
         "expired-cookie",
         "wrong-cookie-key",
