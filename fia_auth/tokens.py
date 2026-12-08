@@ -151,7 +151,7 @@ class RefreshToken(Token):
             self.verify()
             if self._payload.get("token_type") != "refresh":
                 raise BadJWTError("Expected an account-bound refresh token")
-            # Validate the user number as soon as the token is loaded.
+            # Reading the user_number property runs its validation.
             _ = self.user_number
         else:
             raise BadJWTError("Refresh token creation requires a JWT or a user number")
