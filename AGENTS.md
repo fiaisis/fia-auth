@@ -11,7 +11,8 @@ Automation (FIA) system (see `README.md`). It:
   `SameSite=Lax` `refresh_token` cookie.
 - Determines a user's role (`user` vs. `staff`) by checking a lightweight `staff` table in
   PostgreSQL alongside UOWS role lookups.
-- Verifies and refreshes access tokens via `POST /verify` and `POST /refresh`.
+- Verifies access tokens via `POST /verify`. `POST /refresh` requires a signed refresh JWT for the same user number
+  as the submitted access JWT. Refresh JWTs use the independently configured `REFRESH_JWT_SECRET`.
 - Exposes `GET /maintenance` and `GET /scheduled_maintenance` (always returning `show=False`,
   required by the SciGateway host frontend contract) plus `/healthz` and `/ready` probes.
 - Exposes an internal endpoint `GET /experiments?user_number=<int>` (protected by
@@ -141,7 +142,8 @@ before adding dependencies, changing supported Python versions, or modifying lin
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
-| `JWT_SECRET` | `"shh"` *(insecure test default)* | Symmetric secret used to sign and verify HS256 JWTs |
+| `JWT_SECRET` | `"shh"` *(insecure test default)* | Signs and verifies HS256 access JWTs |
+| `REFRESH_JWT_SECRET` | *(required)* | Independently generated refresh JWT signing key, at least 32 bytes and distinct from `JWT_SECRET`. Share across fia-auth replicas only. |
 | `UOWS_API_KEY` | *(required for live UOWS calls)* | API key for STFC User Office Web Service requests |
 | `FIA_AUTH_API_KEY` | `"shh"` *(insecure test default)* | Bearer token required by `GET /experiments` |
 | `DB_USERNAME` | `postgres` | PostgreSQL username |

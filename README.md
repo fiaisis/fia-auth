@@ -49,7 +49,9 @@ OpenAPI UI is available at http://127.0.0.1:8000/docs
 - POST /refresh
   - Body: {"token": "<access_jwt>"}
   - Cookies: refresh_token=<refresh_jwt>
-  - Verifies refresh token and returns a renewed access token
+  - Verifies both JWT signatures and requires the same user number. Returns a renewed access token as a JSON string.
+    An expired access JWT may be renewed while its account-bound refresh cookie is valid.
+  - Refresh JWTs use `REFRESH_JWT_SECRET`. Access JWTs use `JWT_SECRET`.
 
 - GET /experiments (internal)
   - Query: user_number=<int>
@@ -62,7 +64,10 @@ Notes:
 ## Environment
 
 Required for typical usage:
-- JWT_SECRET: Symmetric key used to sign/verify JWTs (default: "shh" — do not use in production)
+- JWT_SECRET: Symmetric key used to sign and verify access JWTs (default: "shh" — do not use in production)
+- REFRESH_JWT_SECRET: Required symmetric key used to sign and verify refresh JWTs. Generate a separate random
+  value, for example with `openssl rand -hex 32`. The service rejects missing values, values shorter than 32 bytes,
+  and values equal to `JWT_SECRET`.
 - UOWS_API_KEY: API key for UOWS calls
 - FIA_AUTH_API_KEY: API key value required by the internal /experiments endpoint
 - DB_USERNAME: Postgres user (default: postgres)
@@ -91,8 +96,10 @@ Run:
 
 # Map host 8000 -> container 80
 Docker (Linux/macOS):
+  export REFRESH_JWT_SECRET="$(openssl rand -hex 32)"
   docker run --rm -p 8000:80 \
     -e JWT_SECRET=change-me \
+    -e REFRESH_JWT_SECRET \
     -e UOWS_API_KEY=... \
     -e FIA_AUTH_API_KEY=... \
     -e DB_USERNAME=postgres -e DB_PASSWORD=password -e DB_IP=host.docker.internal \
@@ -121,6 +128,7 @@ Ensure DB_IP, DB_USERNAME, and DB_PASSWORD are set and that database `fia` exist
 - Change JWT_SECRET and FIA_AUTH_API_KEY in all environments; defaults are insecure and for tests only
 - The /experiments endpoint is internal and protected by the API key via Authorization: Bearer
 - Access tokens are short-lived; use /refresh with the HttpOnly cookie to get a new one
+- Rotating `REFRESH_JWT_SECRET` invalidates existing refresh cookies. Unexpired access JWTs remain valid.
 - The service trusts UOWS for authentication and identity data; ensure network connectivity and valid API keys
 
 ## License

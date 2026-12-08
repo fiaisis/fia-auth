@@ -13,7 +13,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from fia_auth.auth import authenticate
 from fia_auth.db import ensure_db_connection
-from fia_auth.exceptions import UOWSError
+from fia_auth.exceptions import BadJWTError, UOWSError
 from fia_auth.experiments import get_experiments_for_user_number
 from fia_auth.model import MaintenanceState, ScheduledMaintenanceState, UserCredentials  # Required for fastapi
 from fia_auth.tokens import generate_access_token, generate_refresh_token, load_access_token, load_refresh_token
@@ -101,9 +101,9 @@ async def login(credentials: UserCredentials) -> JSONResponse:
     """
     logger.info("Starting login for user %s", (credentials.username[0:3] + "****"))
     try:
-        user_number = authenticate(credentials)
-        refresh_token = generate_refresh_token().jwt
-        access_token = generate_access_token(user_number).jwt
+        user = authenticate(credentials)
+        refresh_token = generate_refresh_token(user.user_number).jwt
+        access_token = generate_access_token(user).jwt
         response = JSONResponse(content=access_token, status_code=200)
         response.set_cookie(
             "refresh_token",
@@ -143,8 +143,10 @@ def refresh(
     :param token: The access token to be refreshed
     :return: The new access token
     """
-    access_token = load_access_token(body["token"])
+    token = body.get("token")
+    if not isinstance(token, str):
+        raise BadJWTError("Expected an access token string")
+    access_token = load_access_token(token)
     loaded_refresh_token = load_refresh_token(refresh_token)
-    loaded_refresh_token.verify()
-    access_token.refresh()
+    access_token.refresh(loaded_refresh_token.user_number)
     return JSONResponse(content=access_token.jwt)
