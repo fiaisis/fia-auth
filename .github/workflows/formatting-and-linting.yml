@@ -57,5 +57,5 @@ jobs:
           git commit -m "Formatting and linting commit" || true
           git push
 
-      - name: Run MyPy
-        run: mypy --strict fia_auth
+      - name: Run ty
+        run: ty check fia_auth

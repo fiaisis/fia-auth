@@ -95,7 +95,7 @@ that data interactively:
 - **gql** (`gql[all]`) + **requests**: GraphQL and REST clients for Proposal Allocations and UOWS.
 - **pytest** (+ `pytest-cov`, `pytest-random-order`): Unit and Postgres-backed E2E testing.
 - **ruff**: Linting and formatting (`line-length = 120`, rules in `pyproject.toml`).
-- **mypy**: Static type checking (`mypy --strict fia_auth`).
+- **ty**: Static type checking (`ty check fia_auth`), paired with Ruff `ANN` annotation rules.
 - **Docker**: Containerization (`container/fia-auth.Dockerfile`).
 
 ---
@@ -134,7 +134,7 @@ before adding dependencies, changing supported Python versions, or modifying lin
 - Ruff (`[tool.ruff]`, `[tool.ruff.lint]`) enforces `line-length = 120` and a wide rule set
   (docstrings `D`, bandit `S`, bugbear `B`, pathlib `PTH`, type-checking `TCH`, no print `T20`,
   pylint `PL`, etc.). Check `[tool.ruff.lint.ignore]` before "fixing" intentionally ignored rules.
-- CI runs `mypy --strict fia_auth`.
+- CI runs `ty check fia_auth` alongside Ruff (with `ANN` enabled on `fia_auth`).
 
 ---
 
@@ -194,7 +194,7 @@ Do not assume any particular machine already has a conda env, kubectl context, o
   conda run -n <env-name> pytest test --ignore=test/e2e --random-order --random-order-bucket=global
   conda run -n <env-name> ruff check .
   conda run -n <env-name> ruff format --check .
-  conda run -n <env-name> mypy --strict fia_auth
+  conda run -n <env-name> ty check fia_auth
   ```
 - **E2E tests** (require a running PostgreSQL instance on `localhost:5432` with user `postgres`,
   password `password`, and database `fia` — see `.github/workflows/tests.yml` and
@@ -256,12 +256,12 @@ titled `<PR title> (#<PR number>)`. This has two practical consequences:
 
 Only run tests, linters, and type checkers when they are **relevant to the files you actually
 changed** — if a change only touches documentation (e.g. `.md` files), skip `pytest`, `ruff`, and
-`mypy`. When you do change Python code, dependency manifests, or configuration, before considering
+`ty`. When you do change Python code, dependency manifests, or configuration, before considering
 the change complete:
 1. **Add or update unit tests** in `test/` for any new or changed behavior.
 2. **Add or update e2e tests** in `test/e2e/` (Postgres-backed) when the change affects routes,
    token flows, or DB behavior that suite already exercises.
-3. **Run the linter and type checker** (`ruff check .`, `ruff format .`, `mypy --strict fia_auth`)
+3. **Run the linter and type checker** (`ruff check .`, `ruff format .`, `ty check fia_auth`)
    and fix everything reported — don't just rely on CI's auto-fix commit.
 4. **Run both the unit and e2e suites with coverage** and confirm coverage has not regressed
    compared to `main` (CI uploads both runs to Codecov; locally, add `--cov-report=term-missing` to
@@ -275,10 +275,10 @@ the change complete:
    conda run -n <env-name> pytest test --ignore=test/e2e --random-order --random-order-bucket=global
    conda run -n <env-name> ruff check .
    conda run -n <env-name> ruff format .
-   conda run -n <env-name> mypy --strict fia_auth
+   conda run -n <env-name> ty check fia_auth
    ```
    Note: the CI workflow (`.github/workflows/formatting-and-linting.yml`) also runs `ruff format .`,
-   `ruff check --fix`, and `mypy --strict fia_auth` on every non-`main` push and auto-commits any
+   `ruff check --fix`, and `ty check fia_auth` on every non-`main` push and auto-commits any
    fixes back to the branch as `"Formatting and linting commit"`.
 2. **PR title**: a clear, concise description in normal grammar/sentence case. Do not use
    `snake_case` for PR titles.
@@ -303,7 +303,7 @@ these:
    `pyproject.toml`, `container/fia-auth.Dockerfile`, or `.github/workflows/`.
 3. **Validate**:
    - Python/dependency changes: `gh pr checkout <number>`, install updated dependencies
-     (`pip install ".[all]"`), and run unit tests, `ruff`, and `mypy --strict fia_auth`.
+     (`pip install ".[all]"`), and run unit tests, `ruff`, and `ty check fia_auth`.
    - Docker/Action changes: verify CI checks pass with `gh pr checks <number>`.
 4. **Approve and merge** once validation passes:
    ```shell

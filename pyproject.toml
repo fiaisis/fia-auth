@@ -21,7 +21,7 @@ dependencies = [
 [project.optional-dependencies]
 formatting = [
     "ruff==0.17.5",
-    "mypy==2.4.1",
+    "ty==1.5.0",
     "types-requests==2.33.0.20261030",
     "fia-auth[test]",
 ]
@@ -59,6 +59,7 @@ select = [
     "S",     # flake8-bandit - Flake8 security
     "B",     # flake8-bugbear - Finding likely bugs and design problems
     "A",     # flake8-builtins - Finds code shadowing builtins
+    "ANN",   # flake8-annotations - Enforce type annotations
     "COM",   # flake8-commas - Find and fixes issues with commas in lists/dicts
     "C4",    # flake8-comprehensions - Simplify list/dict comprehension
     "DTZ",   # flake8-datetimez - Ensure timezones are enforced for code
@@ -86,8 +87,20 @@ ignore = [
     "COM812",  # Conflicts with the formatter
     "D211",    # Conflicts with it's own rules: D203
     "D104", "D205", "D212", "D400", "D415", # Overzealous docstring checker
-    "D203", "D204" # Remove horrific whitespace
+    "D203", "D204", # Remove horrific whitespace
+    "ANN401", # Allow explicit typing.Any (matches mypy --strict)
 ]
+
+[tool.ruff.lint.per-file-ignores]
+"test/**" = ["ANN"]
 
 [tool.ruff.lint.pylint]
 max-args = 10
+
+[tool.ty.rules]
+blanket-ignore-comment = "error"
+missing-type-argument = "error"
+unsound-return = "error"
+
+[tool.ty.analysis]
+strict-equality-semantics = true
